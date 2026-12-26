@@ -26,8 +26,12 @@ def base_run(data):
 
 
 from watermark_engine import analyze as engineering_analysis
+from window_processor import replay as checkpoint_replay
 
 def run(data):
     """Execute core and independent engineering analyses on a shared scenario."""
     report = base_run(data)
-    return {**report, "engineering_analysis": engineering_analysis(data)}
+    report={**report, "engineering_analysis": engineering_analysis(data)}
+    if 'checkpoint_after' in data or 'finalize' in data:
+        report['checkpointed_stream']=checkpoint_replay(data)
+    return report

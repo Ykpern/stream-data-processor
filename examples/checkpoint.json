@@ -1,0 +1,11 @@
+{
+  "window":10,"allowed_lateness":3,"checkpoint_after":3,"finalize":true,
+  "events":[
+    {"id":"a","timestamp":1,"value":2,"service":"api"},
+    {"id":"b","timestamp":12,"value":4,"service":"api"},
+    {"id":"c","timestamp":10,"value":6,"service":"db"},
+    {"id":"a","timestamp":1,"value":2,"service":"api"},
+    {"id":"d","timestamp":2,"value":9,"service":"api"},
+    {"id":"e","timestamp":23,"value":10,"service":"api"}
+  ]
+}

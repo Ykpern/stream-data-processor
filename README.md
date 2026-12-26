@@ -14,7 +14,7 @@ cd stream-data-processor
 python report_cli.py --input examples/scenario.json --output report.json
 ```
 
-The report prints to stdout; `--output` also saves JSON.
+The report prints UTF-8 JSON; `--output` also saves it.
 
 ## Event time differs from arrival order
 
@@ -43,6 +43,42 @@ flowchart TD
     K -->|Yes| B
     K -->|No| L["Calculate means and final watermark"]
 ```
+
+## Close windows once, then resume from a checkpoint
+
+[`window_processor.py`](window_processor.py) implements a stateful processor. On each record it checks ID uniqueness, rejects timestamps older than the watermark and updates that service's half-open window `[start, start + width)`. When the watermark reaches a window's end, the window moves from pending state to the closed result list. Explicit finalization closes the remaining windows and prevents further input.
+
+```mermaid
+flowchart TD
+    S["Initialize processor"] --> A["Next event"]
+    A --> B{"ID already seen?"}
+    B -->|Yes| C["Count duplicate"]
+    B -->|No| D{"Timestamp below watermark?"}
+    D -->|Yes| E["Remember ID; count late record"]
+    D -->|No| F["Update window and peak timestamp"]
+    F --> G{"Window end at or before watermark?"}
+    G -->|Yes| H["Emit closed window once"]
+    G -->|No| I["Retain pending window"]
+    C --> J["Checkpoint at chosen boundary"]
+    E --> J
+    H --> J
+    I --> J
+    J --> K["Serialize configuration, IDs and aggregates"]
+    K --> L{"Checksum and invariants valid?"}
+    L -->|No| X["Reject checkpoint"]
+    L -->|Yes| M["Restore processor and continue"]
+    M --> N{"More input?"}
+    N -->|Yes| A
+    N -->|No| T["Return pending state or finalize remaining windows"]
+```
+
+```sh
+python report_cli.py --input examples/checkpoint.json
+```
+
+The [fixture](examples/checkpoint.json) serializes after three records, restores into a fresh instance and finishes with four accepted records, one duplicate, one late record, watermark 20 and four closed windows. The tests restart at **every** possible boundary and compare the resulting summaries. `WindowProcessor.save(path)` atomically replaces a local checkpoint; `WindowProcessor.load(path)` validates the saved checksum and structural invariants before restoring it.
+
+The ID set is intentionally bounded (100,000 by default); there is no implicit eviction that could admit duplicate records. A checkpoint is local state, not an authenticated or distributed exactly-once output protocol.
 
 ## A duplicate and a late event after progress
 
@@ -74,7 +110,7 @@ python batch_runner.py examples/batch.json --workers 2
 ```
 
 - Read: `GET /api/info`, `GET /api/scenario`
-- Execute: `POST /api/run`, `POST /api/batch` (body: `{"items": [...], "workers": 2}`)
+- Execute: `POST /api/run`, `POST /api/batch` (body: `{"items": [...], "workers": 2}`). POST request bodies are limited to 256 KiB, with a five-second socket read timeout.
 - Batch: ID + scenario per entry; 16 items, 4 workers maximum. Ordered results, isolated failures, successful-input SHA-256 fingerprints.
 
 Raw HTTP request in PowerShell:
@@ -103,6 +139,7 @@ python test_server.py
 python test_watermark_engine.py
 python test_client.py
 python test_batch_runner.py
+python test_checkpoint_recovery.py
 ```
 
 ## Implementation entry points
@@ -117,4 +154,4 @@ Add an event arriving after a newer timestamp and then repeat its ID; compare th
 
 ## Deployment boundaries
 
-No durable checkpoint, distributed broker or exactly-once stream processing is implemented; the example is an in-memory replay.
+The original replay remains in-memory; the new processor supports local disk checkpoints. A distributed broker, transactional external sink and cross-process exactly-once delivery are outside the project.

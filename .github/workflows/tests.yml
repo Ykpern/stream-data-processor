@@ -16,3 +16,4 @@ jobs:
       - run: python test_watermark_engine.py
       - run: python test_client.py
       - run: python test_batch_runner.py
+      - run: python test_checkpoint_recovery.py
