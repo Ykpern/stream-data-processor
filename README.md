@@ -8,20 +8,27 @@ Events may arrive late, out of order or more than once. This streaming exercise 
 
 The workflow groups event values into fixed event-time windows and tracks duplicate and late records. The independent watermark engine remembers seen IDs, maintains the largest accepted timestamp, rejects entries older than allowed lateness and groups accepted values by service and window start.
 
+### Event-time window and watermark replay
+
+The watermark engine handles each event once by ID; accepted timestamps advance the high-water mark and contribute to service-specific windows.
+
 ```mermaid
 flowchart TD
-    A["Timestamped events and lateness policy"]
-    B["Aggregate event-time windows"]
-    C["Track watermark and duplicate IDs"]
-    D["Window and rejection report"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    A["Window size, allowed lateness and events"] --> B["Read next event ID and timestamp"]
+    B --> C{"ID already seen?"}
+    C -->|Yes| D["Increment duplicate count"]
+    C -->|No| E["Remember event ID"]
+    E --> F{"Timestamp older than current watermark?"}
+    F -->|Yes| G["Increment late count"]
+    F -->|No| H["Advance maximum accepted timestamp"]
+    H --> I["Calculate window start from event time"]
+    I --> J["Update service window count and sum"]
+    D --> K{"Events remain?"}
+    G --> K
+    J --> K
+    K -->|Yes| B
+    K -->|No| L["Calculate means and final watermark"]
 ```
-
-The two branches use the same input. `watermark_engine.py` contributes its own findings to the report assembled by `stream_replay.py`, so the results can be inspected side by side.
 
 ## Getting started
 
